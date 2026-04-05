@@ -9,8 +9,20 @@ from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_squared_error, mean_absolute_error
 
 # Setting up logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
+
+c_handler = logging.StreamHandler()
+c_handler.setLevel(logging.INFO)
+f_handler = logging.FileHandler('pipeline_output.txt')
+f_handler.setLevel(logging.INFO)
+
+formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
+c_handler.setFormatter(formatter)
+f_handler.setFormatter(formatter)
+
+logger.addHandler(c_handler)
+logger.addHandler(f_handler)
 
 class DataPipeline:
     def __init__(self, data_dir: str):
@@ -22,11 +34,11 @@ class DataPipeline:
         self.csv_files = glob.glob(os.path.join(data_dir, "*.csv"))
         logger.info(f"Found {len(self.csv_files)} CSV files in {data_dir}")
 
-    def load_and_split_data(self, filepath: str, target_col: str, chronological: bool = True) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.Series, pd.Series, pd.Series]:
+    def load_and_split_data(self, filepath: str, target_cols: List[str], chronological: bool = True) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.Series, pd.Series, pd.Series]:
         """
         Load a single CSV file and split it into 70% Train, 15% Validation, and 15% Test.
         :param filepath: Path to the CSV file.
-        :param target_col: The target column name (e.g., 'Price')
+        :param target_cols: A list of target column names to look for
         :param chronological: Whether to perform a sequential split (important for time-series).
         :return: X_train, X_val, X_test, y_train, y_val, y_test
         """
@@ -35,17 +47,23 @@ class DataPipeline:
             # Note: For multi-GB files, we load using dask or in chunks, but for standard operation pandas is used.
             df = pd.read_csv(filepath)
             
-            if target_col not in df.columns:
-                logger.warning(f"Target column '{target_col}' not found in {os.path.basename(filepath)}. Skipping file.")
+            actual_target = None
+            for col in target_cols:
+                if col in df.columns:
+                    actual_target = col
+                    break
+            
+            if not actual_target:
+                logger.warning(f"Target columns {target_cols} not found in {os.path.basename(filepath)}. Skipping file.")
                 return None, None, None, None, None, None
 
             # Handle missing values
             df = df.dropna()
 
-            X = df.drop(columns=[target_col])
+            X = df.drop(columns=[actual_target])
             # Drop any obvious non-numeric columns for the baseline model (to avoid categorical errors early on)
             X = X.select_dtypes(include=[np.number])
-            y = df[target_col]
+            y = df[actual_target]
 
             n = len(df)
             train_end = int(n * 0.70)
@@ -162,7 +180,7 @@ class ModelPipeline:
         
         return metrics
 
-def run_project_pipeline(data_dir: str, target_col: str = 'Price', test_run: bool = True):
+def run_project_pipeline(data_dir: str, target_cols: List[str] = ['PRODUCT_PRICE', 'Product_Price', 'retail_price', 'wholesale_price'], test_run: bool = True):
     """
     Main function to execute the full pipeline across datasets.
     """
@@ -178,7 +196,7 @@ def run_project_pipeline(data_dir: str, target_col: str = 'Price', test_run: boo
     for filepath in files_to_process:
         logger.info(f"--- Processing File: {os.path.basename(filepath)} ---")
         
-        X_train, X_val, X_test, y_train, y_val, y_test = data_pipeline.load_and_split_data(filepath, target_col=target_col)
+        X_train, X_val, X_test, y_train, y_val, y_test = data_pipeline.load_and_split_data(filepath, target_cols=target_cols)
         
         if X_train is not None and len(X_train) > 0:
             logger.info("Running Baseline Regression Model...")
@@ -194,4 +212,4 @@ if __name__ == "__main__":
     datasets_directory = "./datasets"
     
     # Change test_run to False to iterate through ALL 338 CSV files.
-    run_project_pipeline(data_dir=datasets_directory, target_col='Product_Price', test_run=False)
+    run_project_pipeline(data_dir=datasets_directory, test_run=False)

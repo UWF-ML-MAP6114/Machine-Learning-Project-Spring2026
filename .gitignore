@@ -209,3 +209,4 @@ __marimo__/
 # Datasets
 datasets/
 pdf_text.txt
+pipeline_output.txt
